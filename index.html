@@ -877,7 +877,7 @@ async function renderMore(){
   const miss=ws.filter(w=>str(w.word).trim()&&(isSent(w)?!str(w.tr).trim():['tr','ex','def','ipa'].some(k=>!str(w[k]).trim()))).length;
   if(S.tab!=='more') return;
   view.innerHTML=
-   '<div class="card"><h3>Словарь Word Theme Pro (.xlsx)</h3><div class="bar"><button data-act="imp">⬇ Импорт</button><button data-act="exp">⬆ Экспорт</button></div><div class="bar"><button data-act="expZip">⬆ Экспорт .zip с озвучкой</button></div><div class="hint">В колонку «Звук» пишется имя mp3-файла; сами файлы лежат в папке audio внутри .zip.</div></div>'+
+   '<div class="card"><h3>Словарь Word Theme Pro (.xlsx)</h3><div class="bar"><button data-act="imp">⬇ Импорт</button><button data-act="exp">⬆ Экспорт</button></div><div class="bar"><button data-act="expZip">⬆ Экспорт .zip с озвучкой</button></div><div class="bar"><button data-act="expWt">⬆ Экспорт Backup .wt со звуком</button></div><div class="hint">В колонку «Звук» пишется имя mp3-файла; сами файлы лежат в папке audio внутри .zip.</div></div>'+
    '<div class="card"><h3>🎧 Озвучка для Word Theme Pro (.wt)</h3><div class="bar"><button data-act="wtVoice">🎧 Озвучить Backup (.wt)</button></div><div class="hint">В Word Theme Pro: Backup → «Добавить изображения и аудиофайлы» → сохранить .wt. Выберите его здесь — слова озвучатся вашим голосом ElevenLabs (слова с вашей собственной записью не трогаются). Готовый .wt импортируйте обратно в Word Theme Pro.</div></div>'+
    '<div class="card"><h3>✨ Gemini</h3><div class="bar"><button data-act="fillAll">✨ Дозаполнить пустые поля</button></div><div class="hint">Слов с пустыми полями: '+miss+'. Заполненное не перезаписывается. Для одного слова — кнопка ✨ в карточке, для списка — «＋ Списком».</div></div>'+
    '<div class="card"><h3>Озвучка (ElevenLabs)</h3><div id="elBox"></div></div>'+
@@ -1230,6 +1230,88 @@ async function genAll(force){
 }
 
 
+
+/* ---- Экспорт Backup (.wt) для Word Theme Pro: словарь + озвучка ---- */
+async function doExportWt(){
+  if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
+  flushSaves();
+  try{
+    const list=sortedWords(),real=list.filter(w=>w.kind!=='h'&&str(w.word).trim());
+    if(!real.length){toast('Словарь пуст');return;}
+    // озвучка: чего не хватает
+    const miss=[];
+    for(const w of real){const r=await audioGet(w.id);if(!(r&&r.text===plain(w.word).trim())) miss.push(w);}
+    let doGen=false;
+    if(miss.length){
+      if(!voiceCfg().voice){toast('Сначала выберите голос: Ещё → Озвучка');return;}
+      const chars=miss.reduce((n,w)=>n+elReq(plain(w.word)).text.length,0);
+      const v=await ask('Без озвучки слов: '+miss.length+' (~'+nf(chars)+' символов ElevenLabs). Озвучить их сейчас?',[{t:'Озвучить',v:'gen',cls:'pri'},{t:'Без озвучки этих',v:'skip'},{t:'Отмена',v:false}]);
+      if(!v) return;
+      doGen=v==='gen';
+    }
+    let err=null;
+    if(doGen){
+      S.stop=false;const p=progress('Озвучка… 0 из '+miss.length);let n=0;
+      for(const w of miss){
+        if(S.stop) break;
+        try{await synth(w);n++;p.set('Озвучка… '+n+' из '+miss.length);}catch(e){err=e;break;}
+      }
+      p.close();
+    }
+    const uuid=()=>crypto.randomUUID();
+    const now=new Date().toISOString();
+    let dictId=null;try{dictId=localStorage.getItem('wt_dictid');if(!dictId){dictId=uuid();localStorage.setItem('wt_dictid',dictId);}}catch(e){dictId=uuid();}
+    const themes=[],tid=new Map();let nid=1;
+    const theme=(name,pid)=>{
+      name=str(name).trim()||'Без темы';
+      const k=(pid||0)+'\u0001'+name.toLowerCase();
+      if(!tid.has(k)){const t={id:nid++,uid:uuid(),l:name,dm:now};if(pid)t.pid=pid;themes.push(t);tid.set(k,t.id);}
+      return tid.get(k);
+    };
+    const z=new JSZip();const lword=[],asso=[];let wid=1,put=0;
+    const noteKey=((S.meta.extraCols||[]).find(c=>/заметк/i.test(c)))||'';
+    for(const w of list){
+      // у Word Theme Pro «Под Темой» из таблицы — родитель, «Тема» — вложенная
+      const hasSub=w.kind!=='h'&&str(w.sub).trim();
+      const top=theme(hasSub?w.sub:w.theme);
+      if(w.kind==='h') continue;
+      if(!str(w.word).trim()) continue;
+      const sub=hasSub?theme(w.theme,top):0;
+      const id=wid++,uid=uuid();
+      const o={id,uid,m:wrapB(w.word),t:wrapI(w.tr),s:'',dc:now};
+      const r=await audioGet(w.id);
+      if(r&&r.text===plain(w.word).trim()){const name='wt-'+uid+'.mp3';z.file('audio/'+name,r.buf);o.s=name;put++;}
+      const gcl=[];
+      const grp=(t,items,label)=>{
+        const g={uid:uuid(),t,i:t,lcw:items.map((l,k)=>{const x={uid:uuid(),l};if(k)x.i=k;return x;})};
+        if(label)g.l=label;gcl.push(g);
+      };
+      let conj=str(w.conj).trim(),short='';
+      const gi=conj.indexOf('[!');
+      if(gi>0){short=conj.slice(0,gi).trim();conj=conj.slice(gi);}
+      conj=conj.replace(/^\[!/,'').replace(/!\]$/,'').trim();
+      if(conj) grp(2,[conj]);
+      const ex=exItems(w.ex);
+      const exl=ex.map(e=>e.ru?wrapB(e.de)+'\n'+wrapI(e.ru):wrapB(e.de));
+      if(short) exl.unshift(short);
+      if(exl.length) grp(4,exl);
+      if(str(w.ipa).trim()) grp(9,[str(w.ipa).trim()]);
+      if(str(w.pron).trim()) grp(10,[str(w.pron).trim()]);
+      const notes=[];
+      if(str(w.def).trim()) notes.push(str(w.def).trim());
+      if(str(w.decl).trim()) notes.push(str(w.decl).trim());
+      const nt=str(w.extra&&w.extra[noteKey]).trim();if(nt) notes.push(nt);
+      if(notes.length) grp(5,notes,'Заметки');
+      if(gcl.length) o.gcl=gcl;
+      lword.push(o);asso.push({t:sub||top,w:id});
+    }
+    const dict={libelle:'Wörter',identifier:dictId,version:'3',dm:now,listAssoWT:asso,ltheme:themes,lword,listWordThemeAssociation:[{idTheme:-1,idWord:-1}]};
+    z.file('dictionary.txt',JSON.stringify(dict));
+    const out='wt_'+berlinStamp()+'.wt';
+    download(await z.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/octet-stream'}),out);
+    toast((err?'Остановлено: '+err.message+'. ':'')+'Сохранено: '+out+' (слов: '+lword.length+', со звуком: '+put+')');
+  }catch(e){fail(e);}
+}
 /* ---- Озвучка Backup (.wt) для Word Theme Pro ---- */
 async function doWtVoice(file){
   if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
@@ -1605,6 +1687,7 @@ const ACT={
   impOzv(){$('#fCsv').click();},
   wtVoice(){$('#fWt').click();},
   expZip(){doExportZip();},
+  expWt(){doExportWt();},
   imp(){$('#fXlsx').click();},
   exp(){doExport();},
   bkp(){doBackup();},
