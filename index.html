@@ -878,7 +878,7 @@ async function renderMore(){
   if(S.tab!=='more') return;
   view.innerHTML=
    '<div class="card"><h3>Словарь Word Theme Pro (.xlsx)</h3><div class="bar"><button data-act="imp">⬇ Импорт</button><button data-act="exp">⬆ Экспорт</button></div><div class="bar"><button data-act="expZip">⬆ Экспорт .zip с озвучкой</button></div><div class="bar"><button data-act="expWt">⬆ Экспорт Backup .wt со звуком</button></div><div class="hint">В колонку «Звук» пишется имя mp3-файла; сами файлы лежат в папке audio внутри .zip.</div></div>'+
-   '<div class="card"><h3>🎧 Озвучка для Word Theme Pro (.wt)</h3><div class="bar"><button data-act="wtVoice">🎧 Озвучить Backup (.wt)</button></div><div class="hint">В Word Theme Pro: Backup → «Добавить изображения и аудиофайлы» → сохранить .wt. Выберите его здесь — слова озвучатся вашим голосом ElevenLabs (слова с вашей собственной записью не трогаются). Готовый .wt импортируйте обратно в Word Theme Pro.</div></div>'+
+   '<div class="card"><h3>Word Theme Pro: Backup (.wt)</h3><div class="bar"><button data-act="wtVoice">⬇ Импорт Backup .wt</button></div><div class="hint">Словарь из Word Theme Pro (Backup с аудиофайлами): добавляются только новые слова и ваши записи голоса; уже имеющиеся слова не меняются. Потом — «Экспорт Backup .wt со звуком».</div></div>'+
    '<div class="card"><h3>✨ Gemini</h3><div class="bar"><button data-act="fillAll">✨ Дозаполнить пустые поля</button></div><div class="hint">Слов с пустыми полями: '+miss+'. Заполненное не перезаписывается. Для одного слова — кнопка ✨ в карточке, для списка — «＋ Списком».</div></div>'+
    '<div class="card"><h3>Озвучка (ElevenLabs)</h3><div id="elBox"></div></div>'+
    '<div class="card"><h3>Мост с «Озвучкой»</h3><div class="bar"><button data-act="impOzv">⬇ Файл из «Озвучки» (.csv)</button></div><div class="hint">Берутся слова из выгрузки «учу» (слова со статусом «знаю» пропускаются), попадают в тему «Озвучка». Ссылка вида …/#import=[&quot;слово&quot;,…] тоже работает.</div></div>'+
@@ -1300,7 +1300,8 @@ async function doExportWt(){
       const notes=[];
       if(str(w.def).trim()) notes.push(str(w.def).trim());
       if(str(w.decl).trim()) notes.push(str(w.decl).trim());
-      const nt=str(w.extra&&w.extra[noteKey]).trim();if(nt) notes.push(nt);
+      const nt=str(w.extra&&w.extra[noteKey]).trim();
+      if(nt){const bl=nt.match(/\[![\s\S]*?!\]/g);if(bl) bl.forEach(b=>notes.push(b.slice(2,-2).trim())); else notes.push(nt);}
       if(notes.length) grp(5,notes,'Заметки');
       if(gcl.length) o.gcl=gcl;
       lword.push(o);asso.push({t:sub||top,w:id});
@@ -1312,59 +1313,62 @@ async function doExportWt(){
     toast((err?'Остановлено: '+err.message+'. ':'')+'Сохранено: '+out+' (слов: '+lword.length+', со звуком: '+put+')');
   }catch(e){fail(e);}
 }
-/* ---- Озвучка Backup (.wt) для Word Theme Pro ---- */
-async function doWtVoice(file){
+/* ---- Импорт Backup (.wt) из Word Theme Pro: новые слова + записи ---- */
+async function doImportWt(file){
   if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
-  if(!voiceCfg().voice){toast('Сначала выберите голос: Ещё → Озвучка');return;}
   try{
     const z=await JSZip.loadAsync(file);
     const df=z.file('dictionary.txt');
     if(!df) throw new Error('Это не Backup Word Theme Pro (нет dictionary.txt)');
     const d=JSON.parse(await df.async('string'));
     if(!Array.isArray(d.lword)) throw new Error('В Backup нет списка слов');
-    const byKey=new Map();
-    realWords().forEach(w=>{const k=plain(w.word).trim().toLowerCase();if(k&&!byKey.has(k))byKey.set(k,w);});
-    const todo=[];let own=0,have=0;
+    flushSaves();
+    const th=new Map((d.ltheme||[]).map(t=>[t.id,t]));
+    const asso=new Map((d.listAssoWT||[]).map(x=>[x.w,x.t]));
+    const byKey=new Map(S.words.map(w=>[keyOf(w),w]));
+    const ord=o=>(o.i||0);
+    let noteKey=((S.meta.extraCols||[]).find(c=>/заметк/i.test(c)))||'';
+    const fresh=[];let added=0,have=0,snd=0;
     for(const x of d.lword){
-      const text=plain(x.m).trim();if(!text) continue;
-      if(str(x.s).trim()&&!/^wt-[\w-]+\.mp3$/.test(x.s)){own++;continue;}
-      const w=byKey.get(text.toLowerCase());
-      const key=w?w.id:'wtv:'+text;
-      const r=await audioGet(key);
-      const ready=r&&r.text===text;
-      if(ready) have++;
-      todo.push({x,text,w,key,ready});
+      if(!str(x.m).trim()) continue;
+      const t=th.get(asso.get(x.id));
+      let theme='',sub='';
+      if(t){ if(t.pid&&th.get(t.pid)){theme=t.l;sub=th.get(t.pid).l;} else theme=t.l; }
+      const r={theme,sub,word:x.m,tr:str(x.t)};
+      const note=[];
+      (x.gcl||[]).forEach(g=>{
+        const items=(g.lcw||[]).slice().sort((a,b)=>ord(a)-ord(b)).map(c=>str(c.l));
+        if(g.t===2){const j=items.join('\n');r.conj=j.indexOf('\n')>=0?'[!'+j+'!]':j;}
+        else if(g.t===4) r.ex=items.map(l=>'[!'+l+'!]').join('\n');
+        else if(g.t===9) r.ipa=items.join(', ');
+        else if(g.t===10) r.pron=items.join(', ');
+        else if(g.t===5) note.push(...items);
+      });
+      let w=byKey.get(keyOf(r));
+      if(w) have++;
+      else{
+        w=blankWord(r);w.ord=newOrd(r.theme,r.sub);
+        if(note.length){if(!noteKey)noteKey='Другие|Заметки';w.extra[noteKey]=note.join('\n');}
+        S.words.push(w);byKey.set(keyOf(w),w);fresh.push(w);added++;
+      }
+      // запись из Backup — только если у слова ещё нет озвучки
+      const fn=str(x.s).trim(),zf=fn&&z.file('audio/'+fn);
+      if(zf){
+        const text=plain(w.word).trim(),cur=await audioGet(w.id);
+        if(!(cur&&cur.text===text)){
+          await audioPut({id:w.id,buf:await zf.async('arraybuffer'),text,voice:'wt',ts:Date.now()});
+          if(!str(w.sound).trim()){w.sound=audioName(text);if(!fresh.includes(w))fresh.push(w);}
+          snd++;
+        }
+      }
     }
-    const need=todo.filter(t=>!t.ready);
-    const chars=need.reduce((n,t)=>n+elReq(t.text).text.length,0);
-    const ok=await ask('Слов в Backup: '+d.lword.length+'. Озвучить: '+todo.length+(own?' (со своей записью пропущено: '+own+')':'')+'. Уже готово в кэше: '+have+', новых запросов: '+need.length+' (~'+nf(chars)+' символов ElevenLabs).',[{t:'Озвучить',v:true,cls:'pri'},{t:'Отмена',v:false}]);
-    if(!ok) return;
-    S.stop=false;
-    const p=progress('Озвучка… 0 из '+need.length);
-    let n=0,err=null;
-    for(const t of need){
-      if(S.stop) break;
-      try{
-        if(t.w){await synth(t.w);}
-        else{const r=await callApi('eleven',elReq(t.text),{buf:true});await audioPut({id:t.key,buf:r.buf,text:t.text,voice:voiceCfg().voice,ts:Date.now()});}
-        t.ready=true;n++;p.set('Озвучка… '+n+' из '+need.length);
-      }catch(e){err=e;break;}
-    }
-    p.close();
-    let put=0;
-    for(const t of todo){
-      const r=await audioGet(t.key);
-      if(!(r&&r.text===t.text)) continue;
-      const name='wt-'+(t.x.uid||t.x.id)+'.mp3';
-      z.file('audio/'+name,r.buf);t.x.s=name;put++;
-    }
-    if(!put){toast(err?'Остановлено: '+err.message:'Нечего записывать');return;}
-    z.file('dictionary.txt',JSON.stringify(d));
-    const out='wt_'+berlinStamp()+'.wt';
-    download(await z.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/octet-stream'}),out);
-    toast((err?'Остановлено: '+err.message+'. ':'')+'Сохранено: '+out+' (озвучено слов: '+put+')');
+    if(noteKey){const ex=S.meta.extraCols||[];if(!ex.includes(noteKey)){ex.push(noteKey);await setMeta('extraCols',ex);}}
+    await dbPutMany('words',fresh);
+    render();
+    toast('Backup: добавлено слов '+added+', уже были '+have+', записей звука взято '+snd);
   }catch(e){fail(e);}
 }
+
 /* ---- импорт из «Озвучки» (.csv) и по ссылке ---- */
 const readText=f=>f.text?f.text():new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsText(f);});
 async function importOzv(items){
@@ -1781,7 +1785,7 @@ $('#fImg').addEventListener('change',async e=>{
 });
 document.addEventListener('input',e=>{if(e.target.id==='bTxt')bCount();});
 $('#fJson').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doRestore(f);});
-$('#fWt').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doWtVoice(f);});
+$('#fWt').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doImportWt(f);});
 $('#fCsv').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doOzvFile(f);});
 
 /* ================= старт ================= */
