@@ -1279,7 +1279,7 @@ async function doWtVoice(file){
     if(!put){toast(err?'Остановлено: '+err.message:'Нечего записывать');return;}
     z.file('dictionary.txt',JSON.stringify(d));
     const out='wt_'+berlinStamp()+'.wt';
-    download(await z.generateAsync({type:'blob',compression:'DEFLATE'}),out);
+    download(await z.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/octet-stream'}),out);
     toast((err?'Остановлено: '+err.message+'. ':'')+'Сохранено: '+out+' (озвучено слов: '+put+')');
   }catch(e){fail(e);}
 }
