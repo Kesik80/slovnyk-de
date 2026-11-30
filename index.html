@@ -184,6 +184,7 @@ details.more summary{cursor:pointer;color:var(--mu);padding:6px 0}
 <input type="file" id="fTxt" accept=".txt,.csv,.tsv,text/plain,text/csv" hidden>
 <input type="file" id="fImg" accept="image/*" hidden>
 <input type="file" id="fJson" accept=".json,application/json" hidden>
+<input type="file" id="fWt2" accept=".wt,.zip,application/zip,application/octet-stream" hidden>
 <input type="file" id="fWt" accept=".wt,.zip,application/zip,application/octet-stream" hidden>
 <input type="file" id="fCsv" accept=".csv,text/csv,text/plain" hidden>
 
@@ -878,7 +879,7 @@ async function renderMore(){
   if(S.tab!=='more') return;
   view.innerHTML=
    '<div class="card"><h3>Словарь Word Theme Pro (.xlsx)</h3><div class="bar"><button data-act="imp">⬇ Импорт</button><button data-act="exp">⬆ Экспорт</button></div><div class="bar"><button data-act="expZip">⬆ Экспорт .zip с озвучкой</button></div><div class="bar"><button data-act="expWt">⬆ Экспорт Backup .wt со звуком</button></div><div class="hint">В колонку «Звук» пишется имя mp3-файла; сами файлы лежат в папке audio внутри .zip.</div></div>'+
-   '<div class="card"><h3>Word Theme Pro: Backup (.wt)</h3><div class="bar"><button data-act="wtVoice">⬇ Импорт Backup .wt</button></div><div class="hint">Словарь из Word Theme Pro (Backup с аудиофайлами): добавляются только новые слова и ваши записи голоса; уже имеющиеся слова не меняются. Потом — «Экспорт Backup .wt со звуком».</div></div>'+
+   '<div class="card"><h3>Word Theme Pro: Backup (.wt)</h3><div class="bar"><button data-act="wtVoice">⬇ Импорт Backup .wt</button></div><div class="bar"><button data-act="wtVoice2">🎧 Дозвучить Backup .wt</button></div><div class="hint">Импорт: добавляются только новые слова и ваши записи голоса. «Дозвучить»: озвучивает слова без звука прямо в вашем Backup, картинки и остальное сохраняются.</div></div>'+
    '<div class="card"><h3>✨ Gemini</h3><div class="bar"><button data-act="fillAll">✨ Дозаполнить пустые поля</button></div><div class="hint">Слов с пустыми полями: '+miss+'. Заполненное не перезаписывается. Для одного слова — кнопка ✨ в карточке, для списка — «＋ Списком».</div></div>'+
    '<div class="card"><h3>Озвучка (ElevenLabs)</h3><div id="elBox"></div></div>'+
    '<div class="card"><h3>Мост с «Озвучкой»</h3><div class="bar"><button data-act="impOzv">⬇ Файл из «Озвучки» (.csv)</button></div><div class="hint">Берутся слова из выгрузки «учу» (слова со статусом «знаю» пропускаются), попадают в тему «Озвучка». Ссылка вида …/#import=[&quot;слово&quot;,…] тоже работает.</div></div>'+
@@ -1313,6 +1314,61 @@ async function doExportWt(){
     toast((err?'Остановлено: '+err.message+'. ':'')+'Сохранено: '+out+' (слов: '+lword.length+', со звуком: '+put+')');
   }catch(e){fail(e);}
 }
+/* ---- Дозвучить Backup (.wt): озвучка слов без звука, остальное (картинки и т.д.) не трогается ---- */
+async function doVoiceWt(file){
+  if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
+  if(!voiceCfg().voice){toast('Сначала выберите голос: Ещё → Озвучка');return;}
+  try{
+    const z=await JSZip.loadAsync(file);
+    const df=z.file('dictionary.txt');
+    if(!df) throw new Error('Это не Backup Word Theme Pro (нет dictionary.txt)');
+    const d=JSON.parse(await df.async('string'));
+    if(!Array.isArray(d.lword)) throw new Error('В Backup нет списка слов');
+    const byKey=new Map();
+    realWords().forEach(w=>{const k=plain(w.word).trim().toLowerCase();if(k&&!byKey.has(k))byKey.set(k,w);});
+    const todo=[];let have=0;
+    for(const x of d.lword){
+      const text=plain(x.m).trim();
+      if(!text||str(x.s).trim()) continue;
+      const w=byKey.get(text.toLowerCase());
+      const key=w?w.id:'wtv:'+text;
+      const r=await audioGet(key);
+      const ready=!!(r&&r.text===text);
+      if(ready) have++;
+      todo.push({x,text,w,key,ready});
+    }
+    if(!todo.length){toast('Во всех словах Backup уже есть звук');return;}
+    const need=todo.filter(t=>!t.ready);
+    const chars=need.reduce((n,t)=>n+elReq(t.text).text.length,0);
+    const ok=await ask('Слов без звука: '+todo.length+'. Уже есть в кэше Wörter: '+have+', новых запросов: '+need.length+' (~'+nf(chars)+' символов ElevenLabs). Картинки и всё остальное останутся как есть.',[{t:'Озвучить',v:true,cls:'pri'},{t:'Отмена',v:false}]);
+    if(!ok) return;
+    S.stop=false;
+    const p=progress('Озвучка… 0 из '+need.length);
+    let n=0,err=null;
+    for(const t of need){
+      if(S.stop) break;
+      try{
+        if(t.w){await synth(t.w);}
+        else{const r=await callApi('eleven',elReq(t.text),{buf:true});await audioPut({id:t.key,buf:r.buf,text:t.text,voice:voiceCfg().voice,ts:Date.now()});}
+        n++;p.set('Озвучка… '+n+' из '+need.length);
+      }catch(e){err=e;break;}
+    }
+    p.close();
+    let put=0;
+    for(const t of todo){
+      const r=await audioGet(t.key);
+      if(!(r&&r.text===t.text)) continue;
+      const name='wt-'+(t.x.uid||t.x.id)+'.mp3';
+      z.file('audio/'+name,r.buf);t.x.s=name;put++;
+    }
+    if(!put){toast(err?'Остановлено: '+err.message:'Нечего записывать');return;}
+    z.file('dictionary.txt',JSON.stringify(d));
+    const out='wt_'+berlinStamp()+'.wt';
+    download(await z.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/octet-stream'}),out);
+    toast((err?'Остановлено: '+err.message+'. ':'')+'Сохранено: '+out+' (озвучено слов: '+put+')');
+  }catch(e){fail(e);}
+}
+
 /* ---- Импорт Backup (.wt) из Word Theme Pro: новые слова + записи ---- */
 async function doImportWt(file){
   if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
@@ -1690,6 +1746,7 @@ const ACT={
   },
   impOzv(){$('#fCsv').click();},
   wtVoice(){$('#fWt').click();},
+  wtVoice2(){$('#fWt2').click();},
   expZip(){doExportZip();},
   expWt(){doExportWt();},
   imp(){$('#fXlsx').click();},
@@ -1785,6 +1842,7 @@ $('#fImg').addEventListener('change',async e=>{
 });
 document.addEventListener('input',e=>{if(e.target.id==='bTxt')bCount();});
 $('#fJson').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doRestore(f);});
+$('#fWt2').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doVoiceWt(f);});
 $('#fWt').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doImportWt(f);});
 $('#fCsv').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doOzvFile(f);});
 
