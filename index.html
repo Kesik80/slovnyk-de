@@ -82,6 +82,8 @@ table.cj td{padding:3px 8px;white-space:nowrap}
 .sprow{display:flex;align-items:center;gap:8px;justify-content:center}
 .front.wd,.big.wd{display:flex;align-items:center;justify-content:center;gap:10px}
 .rt{white-space:pre-wrap;margin:4px 0}
+.pics{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0}.pics img{max-width:100%;max-height:220px;border-radius:12px;object-fit:contain}
+.pic{position:relative;display:inline-block}.pic img{height:84px;width:auto;border-radius:10px;display:block}.pic .ic{position:absolute;top:2px;right:2px;width:24px;height:24px;min-width:24px;min-height:24px;padding:0;font-size:12px;background:var(--bg)}
 .exs{margin:12px 0 4px;border-top:1px solid var(--bd);padding-top:8px}
 .exl{margin:10px 0;line-height:1.5;font-size:16px}
 .exl b{font-weight:600;color:var(--tx)}
@@ -184,6 +186,7 @@ details.more summary{cursor:pointer;color:var(--mu);padding:6px 0}
 <input type="file" id="fTxt" accept=".txt,.csv,.tsv,text/plain,text/csv" hidden>
 <input type="file" id="fImg" accept="image/*" hidden>
 <input type="file" id="fJson" accept=".json,application/json" hidden>
+<input type="file" id="fPic" accept="image/*" multiple hidden>
 <input type="file" id="fWt2" accept=".wt,.zip,application/zip,application/octet-stream" hidden>
 <input type="file" id="fWt" accept=".wt,.zip,application/zip,application/octet-stream" hidden>
 <input type="file" id="fCsv" accept=".csv,text/csv,text/plain" hidden>
@@ -449,12 +452,13 @@ const S={words:[],q:'',fTheme:'',fSub:'',fTag:'',tab:'list',meta:{},rv:null,undo
   col:new Set((()=>{try{return JSON.parse(localStorage.getItem('wt_col')||'[]')}catch(e){return []}})())};
 let DB;
 function openDB(){return new Promise((res,rej)=>{
-  const r=indexedDB.open('woerter',2);
+  const r=indexedDB.open('woerter',3);
   r.onupgradeneeded=()=>{const d=r.result,has=n=>d.objectStoreNames.contains(n);
     if(!has('words'))d.createObjectStore('words',{keyPath:'id'});
     if(!has('log'))d.createObjectStore('log',{autoIncrement:true});
     if(!has('meta'))d.createObjectStore('meta',{keyPath:'k'});
-    if(!has('audio'))d.createObjectStore('audio',{keyPath:'id'});};
+    if(!has('audio'))d.createObjectStore('audio',{keyPath:'id'});
+    if(!has('images'))d.createObjectStore('images',{keyPath:'name'});};
   r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
 function tx(store,mode,fn){return new Promise((res,rej)=>{
   const t=DB.transaction(store,mode),st=t.objectStore(store);let out;
@@ -630,11 +634,11 @@ function openEditor(id,preset){
   h+='<label class="lab">Склонение</label><div data-rich="decl"></div>';
   h+='<label class="lab">Определение</label><textarea data-k="def" lang="de">'+esc(w.def)+'</textarea>'+
     '<label class="lab">Примеры</label><textarea data-k="ex" lang="de">'+esc(w.ex)+'</textarea>'+
-    inp('ipa')+inp('pron')+inp('image')+inp('sound');
+    inp('ipa')+inp('pron')+inp('image')+inp('sound')+'<label class="lab">Картинки</label><div class="pics" data-pics></div>';
   Object.keys(w.extra||{}).forEach(k=>{h+='<label class="lab">'+esc(k)+'</label><input data-x="'+esc(k)+'" value="'+esc(w.extra[k])+'">';});
   if(!isNew) h+='<label class="lab">Прогресс</label><div class="hint">'+progressText(w)+'</div><div class="bar" style="margin-top:8px"><button class="sm" data-act="edReset">Сбросить прогресс слова</button></div>';
   const m=$('#modal');m.innerHTML='<div class="modal">'+h+'</div>';
-  drawRich('conj');drawRich('decl');
+  drawRich('conj');drawRich('decl');drawPics();
   if(isNew) setTimeout(()=>{const i=m.querySelector('[data-k=word]');i&&i.focus();},50);
 }
 function progressText(w){
@@ -744,7 +748,7 @@ function renderReview(){
     h+='<div class="back">';
     if(wt) h+='<div class="big">'+md(w.tr)+'</div>'; else h+='<div class="big wd" lang="de"><span>'+md(w.word)+'</span><button class="ic sp" data-act="play" aria-label="Озвучить">🔊</button></div>'+(rv.mode==='ls'?'<div class="sub">'+md(w.tr)+'</div>':'');
     if(w.ipa||w.pron) h+='<div class="sub" lang="de">'+esc([w.ipa,w.pron].filter(Boolean).join(' — '))+'</div>';
-    if(w.def) h+='<div class="rt" lang="de">'+esc(w.def)+'</div>';
+    h+=picsHtml(w);if(w.def) h+='<div class="rt" lang="de">'+esc(w.def)+'</div>';
     if(w.conj) h+=richView(w.conj,true);
     if(w.decl) h+=richView(w.decl);
     if(w.ex) h+=exView(w.ex);
@@ -826,7 +830,7 @@ function backHtml(w,wt){
   let h='<div class="back">';
   h+=wt?'<div class="big">'+md(w.tr)+'</div>':'<div class="big wd" lang="de"><span>'+md(w.word)+'</span><button class="ic sp" data-act="play" aria-label="Озвучить">🔊</button></div>';
   if(w.ipa||w.pron) h+='<div class="sub" lang="de">'+esc([w.ipa,w.pron].filter(Boolean).join(' — '))+'</div>';
-  if(w.def) h+='<div class="rt" lang="de">'+esc(w.def)+'</div>';
+  h+=picsHtml(w);if(w.def) h+='<div class="rt" lang="de">'+esc(w.def)+'</div>';
   if(w.conj) h+=richView(w.conj,true);
   if(w.decl) h+=richView(w.decl);
   if(w.ex) h+=exView(w.ex);
@@ -924,7 +928,7 @@ async function doImport(file,forced,silent){
     if(mode==='replace'){
       out=p.rows.map((r,i)=>{
         const old=byKey.get(keyOf(r)), w=blankWord(r);
-        w.ord=i+1; w.kind=r.kind; if(old){w.id=old.id; w.srs=old.srs; upd++;} else added++;
+        w.ord=i+1; w.kind=r.kind; if(old){w.id=old.id; w.srs=old.srs; if(old.pics) w.pics=old.pics; upd++;} else added++;
         return w;
       });
       await dbClear('words'); await dbPutMany('words',out); S.words=out;
@@ -1152,6 +1156,36 @@ async function audioGet(id){
   return r||null;
 }
 async function audioPut(rec){audioMem.set(rec.id,rec);await dbPut('audio',rec);}
+
+/* ---- картинки слов (IndexedDB 'images', имена как в Word Theme Pro) ---- */
+const imgUrls=new Map();
+async function imgGet(name){return tx('images','readonly',st=>st.get(name));}
+const imgPut=(name,blob)=>dbPut('images',{name,blob});
+async function imgUrl(name){
+  if(imgUrls.has(name)) return imgUrls.get(name);
+  const r=await imgGet(name); if(!r) return '';
+  const u=URL.createObjectURL(r.blob); imgUrls.set(name,u); return u;
+}
+function hydrateImgs(){
+  document.querySelectorAll('img[data-img]:not([data-done])').forEach(async el=>{
+    el.dataset.done='1'; const u=await imgUrl(el.dataset.img); if(u) el.src=u;
+  });
+}
+new MutationObserver(hydrateImgs).observe(document.body,{childList:true,subtree:true});
+function picsHtml(w){return w.pics&&w.pics.length?'<div class="pics">'+w.pics.map(n=>'<img data-img="'+esc(n)+'" alt="">').join('')+'</div>':'';}
+const picNames=i=>str(i).split('||').map(x=>x.replace(/^image:/,'').trim()).filter(Boolean);
+async function shrinkImg(file){
+  const bmp=await createImageBitmap(file),m=900,k=Math.min(1,m/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bmp,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+}
+function drawPics(){
+  const host=document.querySelector('[data-pics]');if(!host||!S.ed) return;
+  const w=S.ed.w,list=w.pics||[];
+  host.innerHTML=list.map(n=>'<span class="pic"><img data-img="'+esc(n)+'" alt=""><button class="ic dng sm" data-act="picDel" data-n="'+esc(n)+'" aria-label="Удалить картинку">✕</button></span>').join('')+
+    '<button class="sm" data-act="picAdd">＋ Картинка</button>';
+}
 const voiceCfg=()=>({voice:localStorage.getItem('wt_voice')||'',key:+(localStorage.getItem('wt_vkey')||0),pin:localStorage.getItem('wt_vpin')==='1'});
 async function synth(w){
   const c=voiceCfg();
@@ -1282,6 +1316,11 @@ async function doExportWt(){
       const o={id,uid,m:wrapB(w.word),t:wrapI(w.tr),s:'',dc:now};
       const r=await audioGet(w.id);
       if(r&&r.text===plain(w.word).trim()){const name='wt-'+uid+'.mp3';z.file('audio/'+name,r.buf);o.s=name;put++;}
+      if(w.pics&&w.pics.length){
+        const ok=[];
+        for(const n of w.pics){const im=await imgGet(n);if(im){z.file('images/'+n,im.blob);ok.push('image:'+n);}}
+        if(ok.length) o.i=ok.join('||');
+      }
       const gcl=[];
       const grp=(t,items,label)=>{
         const g={uid:uuid(),t,i:t,lcw:items.map((l,k)=>{const x={uid:uuid(),l};if(k)x.i=k;return x;})};
@@ -1406,6 +1445,18 @@ async function doImportWt(file){
         w=blankWord(r);w.ord=newOrd(r.theme,r.sub);
         if(note.length){if(!noteKey)noteKey='Другие|Заметки';w.extra[noteKey]=note.join('\n');}
         S.words.push(w);byKey.set(keyOf(w),w);fresh.push(w);added++;
+      }
+      // картинки из Backup
+      const names=picNames(x.i);
+      if(names.length&&!(w.pics&&w.pics.length)){
+        const got=[];
+        for(const nm of names){
+          const zf2=z.file('images/'+nm);
+          if(!zf2) continue;
+          if(!(await imgGet(nm))) await imgPut(nm,new Blob([await zf2.async('arraybuffer')],{type:'image/jpeg'}));
+          got.push(nm);
+        }
+        if(got.length){w.pics=got;if(!fresh.includes(w))fresh.push(w);}
       }
       // запись из Backup — только если у слова ещё нет озвучки
       const fn=str(x.s).trim(),zf=fn&&z.file('audio/'+fn);
@@ -1590,6 +1641,12 @@ const ACT={
   async edReset(){const w=S.ed.w;const ok=await ask('Сбросить прогресс слова «'+w.word+'»?',[{t:'Сбросить',v:true,cls:'dng'},{t:'Отмена',v:false}]);if(!ok)return;
     w.srs={wt:newCard(),tw:newCard()};saveWord(w,true);openEditor(w.id);},
   gRow(t){const g=S.ed.rich[t.dataset.rk].grid;g.lead.push('');g.cols.forEach(c=>c.cells.push(''));commitRich(t.dataset.rk);drawRich(t.dataset.rk);},
+  picAdd(){$('#fPic').click();},
+  async picDel(t){
+    const ed=S.ed;if(!ed) return;const n=t.dataset.n;
+    ed.w.pics=(ed.w.pics||[]).filter(x=>x!==n);touchEd();drawPics();
+    if(!S.words.some(x=>(x.pics||[]).includes(n))){await dbDel('images',n).catch(()=>{});imgUrls.delete(n);}
+  },
   gRowDel(t){const g=S.ed.rich[t.dataset.rk].grid,i=+t.dataset.r;g.lead.splice(i,1);g.cols.forEach(c=>c.cells.splice(i,1));commitRich(t.dataset.rk);drawRich(t.dataset.rk);},
   gCol(t){
     const g=S.ed.rich[t.dataset.rk].grid;
@@ -1842,6 +1899,17 @@ $('#fImg').addEventListener('change',async e=>{
 });
 document.addEventListener('input',e=>{if(e.target.id==='bTxt')bCount();});
 $('#fJson').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doRestore(f);});
+$('#fPic').addEventListener('change',async e=>{
+  const fs=[...e.target.files];e.target.value='';
+  if(!S.ed||!fs.length) return;
+  try{
+    for(const f of fs){
+      const b=await shrinkImg(f),name=uid()+'.png';
+      await imgPut(name,b);(S.ed.w.pics=S.ed.w.pics||[]).push(name);
+    }
+    touchEd();drawPics();
+  }catch(er){fail(er);}
+});
 $('#fWt2').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doVoiceWt(f);});
 $('#fWt').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doImportWt(f);});
 $('#fCsv').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doOzvFile(f);});
