@@ -1590,7 +1590,7 @@ const TAG_LABEL={};TAGS.forEach(t=>{TAG_LABEL[t.code]=t.label;});
 const tagList=code=>String(code||'').match(/\[[^\]]+\]/g)||[];
 const tagsText=code=>tagList(code).map(c=>TAG_LABEL[c.toLowerCase()]||c).join(' + ');
 const PRESETS={flat:{stab:0.8,sim:0.8,style:0,speed:0.92},live:{stab:0.45,sim:0.75,style:0.15,speed:1},warm:{stab:0.35,sim:0.75,style:0.35,speed:0.95}};
-const EL_DEF={model:'eleven_multilingual_v2',lang:'de',v3stab:0.5,stab:0.45,sim:0.75,style:0.15,speed:1,tags:'',dot:true,seedOn:true,seed:null};
+const EL_DEF={model:'eleven_multilingual_v2',lang:'de',v3stab:0.5,stab:0.45,sim:0.75,style:0.15,speed:1,tags:'',dot:true,seedOn:true,seed:null,ctx:''};
 function elS(){
   if(!S.el){
     let o={};try{o=JSON.parse(localStorage.getItem('wt_el')||'{}')||{};}catch(e){}
@@ -1607,7 +1607,7 @@ function elReq(word){
   let text=str(word).trim();
   if(e.dot&&!/[.!?…:;]["»“”')]*$/.test(text)) text+='.';
   if(hasTags(e.model)&&e.tags.trim()) text=e.tags.trim()+' '+text;
-  const r={a:'tts',text,voice:c.voice,key:c.key,pin:c.pin,model:e.model,lang:e.lang,stability:v3?e.v3stab:e.stab,similarity:e.sim,style:e.style,speed:e.speed};
+  const r={a:'tts',ctx:(e.ctx||'').trim(),text,voice:c.voice,key:c.key,pin:c.pin,model:e.model,lang:e.lang,stability:v3?e.v3stab:e.stab,similarity:e.sim,style:e.style,speed:e.speed};
   if(e.seedOn) r.seed=e.seed;
   return r;
 }
@@ -1653,6 +1653,7 @@ function renderEl(){
      '<label class="chk"><input type="checkbox" data-elc="seedOn"'+(e.seedOn?' checked':'')+'><span>Одно зерно для всех слов <small class="hint">иначе v3 читает каждый раз по-своему</small></span></label>'+
      '<div class="bar fix"><input data-el="seed" inputmode="numeric" aria-label="Зерно" value="'+esc(e.seed)+'"'+(e.seedOn?'':' disabled')+' style="flex:1"><button class="ic" data-act="seedRoll" aria-label="Новое зерно">🎲</button></div>';
   if(v3||v4||m==='eleven_flash_v2_5'||m==='eleven_turbo_v2_5') h+='<label class="lab">Язык текста</label><select data-el="lang">'+[['de','Немецкий'],['ru','Русский'],['uk','Украинский'],['en','Английский'],['','Определить самой']].map(x=>'<option value="'+x[0]+'"'+(e.lang===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select>';
+  if(!v3) h+='<label class="lab">Немецкий контекст перед словом <small>не озвучивается</small></label><input data-el="ctx" value="'+esc(e.ctx||'')+'" placeholder="Ich spreche Deutsch. Das Wort heißt"><div class="hint">Модель «слышит» это перед словом как предыдущую фразу и понимает, что язык немецкий, но сама фразу не произносит. Пусто — выключено. Для v3 не работает.</div>';
   h+='<label class="chk"><input type="checkbox" id="vAuto"'+(localStorage.getItem('wt_auto')==='1'?' checked':'')+'><span>Озвучивать автоматически в повторении</span></label>'+
      '<div class="bar fix"><button class="sm" data-act="vTest">▶ Тест слова</button><button class="sm" data-act="genAll">Озвучить недостающие</button><button class="sm" data-act="genRedo">Переозвучить всё</button></div>';
   box.innerHTML=h;
@@ -1684,6 +1685,7 @@ function elInput(t){
   if(k==='tags') e.tags=t.value;
   else if(k==='seed'){const v=parseInt(t.value,10);if(isFinite(v)&&v>=0) e.seed=Math.min(4294967295,v);}
   else if(k==='lang') e.lang=t.value;
+  else if(k==='ctx') e.ctx=t.value;
   else{e[k]=+t.value;const l=$('#lab_'+k);if(l) l.textContent=(+t.value).toFixed(2)+(k==='speed'?'×':'');}
   elSave();
 }

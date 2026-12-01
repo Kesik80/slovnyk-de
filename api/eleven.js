@@ -109,6 +109,8 @@ module.exports = async function handler(req, res) {
         const speed = num(b.speed, 0.7, 1.2, 1);
         if (speed !== 1 && !v3 && !v4) vs.speed = speed;
         const body = { text, model_id: model, voice_settings: vs };
+        const ctx = typeof b.ctx === 'string' ? b.ctx.trim().slice(0, 200) : '';
+        if (ctx && !v3) body.previous_text = ctx;   // контекст для модели: не озвучивается
         const sd = parseInt(b.seed, 10);
         if (Number.isFinite(sd) && sd >= 0) body.seed = Math.min(4294967295, sd);
         if (v3 || v4 || model === 'eleven_flash_v2_5' || model === 'eleven_turbo_v2_5') body.language_code = String(b.lang || 'de').slice(0, 5);
@@ -120,7 +122,11 @@ module.exports = async function handler(req, res) {
         for (const i of order) {
           const left = 56000 - (Date.now() - t0);
           if (left < 6000) { last = 'Не хватило времени на перебор аккаунтов'; break; }
-          const r = await el(K[i], '/v1/text-to-speech/' + b.voice + '?output_format=mp3_44100_64', { method: 'POST', body }, Math.min(45000, left));
+          let r = await el(K[i], '/v1/text-to-speech/' + b.voice + '?output_format=mp3_44100_64', { method: 'POST', body }, Math.min(45000, left));
+          if (!r.ok && body.previous_text && (r.status === 400 || r.status === 422)) {   // модель не принимает контекст — без него
+            const b2 = { ...body }; delete b2.previous_text;
+            r = await el(K[i], '/v1/text-to-speech/' + b.voice + '?output_format=mp3_44100_64', { method: 'POST', body: b2 }, Math.min(45000, Math.max(6000, 56000 - (Date.now() - t0))));
+          }
           if (r.ok) {
             const buf = Buffer.from(await r.arrayBuffer());
             res.setHeader('Content-Type', 'audio/mpeg');
