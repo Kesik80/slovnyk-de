@@ -1510,12 +1510,13 @@ function handleHash(){
 }
 
 /* ---- настройки озвучки (как в «Озвучке») ---- */
-const MODELS=['eleven_v4','eleven_v4_turbo','eleven_v3','eleven_multilingual_v2','eleven_flash_v2_5'];
+const MODELS=['eleven_v4','eleven_v4_turbo','eleven_v3','eleven_multilingual_v2','eleven_turbo_v2_5','eleven_flash_v2_5'];
 const MODEL_CARDS=[
   ['eleven_v4','Eleven v4 — новая','сильнее всех держит голос, теги настроения; без «артистичности» и «скорости»'],
   ['eleven_v4_turbo','v4 Turbo — быстрая','то же, но отвечает мгновенно; качество чуть ниже'],
   ['eleven_v3','Eleven v3 — эмоции','настроение голоса, самая живая; дубли звучат по-разному'],
   ['eleven_multilingual_v2','Multilingual v2 — качество','ровная и предсказуемая'],
+  ['eleven_turbo_v2_5','Turbo v2.5 — язык задан','как Multilingual, но немецкий задан жёстко: «die Tomate» не прочтёт как английское die'],
   ['eleven_flash_v2_5','Flash v2.5 — быстрее','вдвое дешевле за символ, звучит попроще']];
 const isV3=m=>m==='eleven_v3', isV4=m=>String(m||'').indexOf('eleven_v4')===0, hasTags=m=>isV3(m)||isV4(m);
 const TAGS=[
@@ -1589,7 +1590,7 @@ function renderEl(){
   h+='<label class="chk"><input type="checkbox" data-elc="dot"'+(e.dot?' checked':'')+'><span>Точка в конце слова</span></label>'+
      '<label class="chk"><input type="checkbox" data-elc="seedOn"'+(e.seedOn?' checked':'')+'><span>Одно зерно для всех слов <small class="hint">иначе v3 читает каждый раз по-своему</small></span></label>'+
      '<div class="bar fix"><input data-el="seed" inputmode="numeric" aria-label="Зерно" value="'+esc(e.seed)+'"'+(e.seedOn?'':' disabled')+' style="flex:1"><button class="ic" data-act="seedRoll" aria-label="Новое зерно">🎲</button></div>';
-  if(v3||m==='eleven_flash_v2_5') h+='<label class="lab">Язык текста (для v3 и Flash)</label><select data-el="lang">'+[['de','Немецкий'],['ru','Русский'],['uk','Украинский'],['en','Английский'],['','Определить самой']].map(x=>'<option value="'+x[0]+'"'+(e.lang===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select>';
+  if(v3||m==='eleven_flash_v2_5'||m==='eleven_turbo_v2_5') h+='<label class="lab">Язык текста (для v3, Turbo и Flash)</label><select data-el="lang">'+[['de','Немецкий'],['ru','Русский'],['uk','Украинский'],['en','Английский'],['','Определить самой']].map(x=>'<option value="'+x[0]+'"'+(e.lang===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select>';
   h+='<label class="chk"><input type="checkbox" id="vAuto"'+(localStorage.getItem('wt_auto')==='1'?' checked':'')+'><span>Озвучивать автоматически в повторении</span></label>'+
      '<div class="bar fix"><button class="sm" data-act="vTest">▶ Тест слова</button><button class="sm" data-act="genAll">Озвучить недостающие</button><button class="sm" data-act="genRedo">Переозвучить всё</button></div>';
   box.innerHTML=h;

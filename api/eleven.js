@@ -98,7 +98,7 @@ module.exports = async function handler(req, res) {
         if (text.length > 600) return send(res, 400, { error: 'Текст длиннее 600 символов', code: 'too_long' });
         if (!text.trim()) return send(res, 400, { error: 'Пустой текст', code: 'empty' });
         if (!/^[A-Za-z0-9]{15,40}$/.test(String(b.voice || ''))) return send(res, 400, { error: 'Неверный голос', code: 'voice' });
-        const MODELS = ['eleven_v4', 'eleven_v4_turbo', 'eleven_v3', 'eleven_multilingual_v2', 'eleven_flash_v2_5'];
+        const MODELS = ['eleven_v4', 'eleven_v4_turbo', 'eleven_v3', 'eleven_multilingual_v2', 'eleven_turbo_v2_5', 'eleven_flash_v2_5'];
         const model = MODELS.includes(b.model) ? b.model : 'eleven_multilingual_v2';
         const num = (v, lo, hi, d) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
         const v3 = model === 'eleven_v3', v4 = model.indexOf('eleven_v4') === 0;
@@ -111,7 +111,7 @@ module.exports = async function handler(req, res) {
         const body = { text, model_id: model, voice_settings: vs };
         const sd = parseInt(b.seed, 10);
         if (Number.isFinite(sd) && sd >= 0) body.seed = Math.min(4294967295, sd);
-        if (v3 || v4 || model === 'eleven_flash_v2_5') body.language_code = String(b.lang || 'de').slice(0, 5);
+        if (v3 || v4 || model === 'eleven_flash_v2_5' || model === 'eleven_turbo_v2_5') body.language_code = String(b.lang || 'de').slice(0, 5);
         // начинаем с выбранного аккаунта; свой голос живёт только на своём — его не перекидываем
         const start = keyAt(b.key) ? b.key : 0;
         const order = b.pin ? [start] : K.map((_, n) => (start + n) % K.length);
