@@ -1354,6 +1354,23 @@ async function doExportWt(){
   }catch(e){fail(e);}
 }
 /* ---- Дозвучить Backup (.wt): озвучка слов без звука, остальное (картинки и т.д.) не трогается ---- */
+function pickWords(items){
+  return new Promise(res=>{
+    const h=$('#dlgHost');
+    h.innerHTML='<div class="dlg"><div style="display:flex;flex-direction:column;max-height:88vh"><p style="margin-bottom:8px"><b>Какие слова перезвучить?</b></p><input id="pwQ" placeholder="Поиск" style="margin-bottom:8px"><div id="pwL" style="overflow:auto;flex:1;min-height:120px;border:1px solid var(--bd);border-radius:8px;padding:4px 8px;margin-bottom:8px">'+
+      items.map((it,i)=>'<label data-q="'+esc(it.q)+'" style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)"><input type="checkbox" data-i="'+i+'"><span style="flex:1;min-width:0">'+esc(it.t)+(it.tr?' <small style="opacity:.6">'+esc(it.tr)+'</small>':'')+(it.had?'':' <small>· без звука</small>')+'</span></label>').join('')+
+      '</div><div class="bt"><div style="display:flex;gap:8px"><button class="sm" id="pwAll" style="flex:1">Отметить найденные</button><button class="sm" id="pwNone" style="flex:1">Снять все</button></div><button class="pri" id="pwGo">Озвучить (0)</button><button id="pwNo">Отмена</button></div></div></div>';
+    const L=h.querySelector('#pwL'),go=h.querySelector('#pwGo');
+    const vis=()=>[...L.querySelectorAll('label')].filter(l=>l.style.display!=='none');
+    const cnt=()=>{go.textContent='Озвучить ('+L.querySelectorAll('input:checked').length+')';};
+    h.querySelector('#pwQ').oninput=e=>{const q=e.target.value.trim().toLowerCase();L.querySelectorAll('label').forEach(l=>{l.style.display=!q||l.dataset.q.includes(q)?'':'none';});};
+    L.onchange=cnt;
+    h.querySelector('#pwAll').onclick=()=>{vis().forEach(l=>l.querySelector('input').checked=true);cnt();};
+    h.querySelector('#pwNone').onclick=()=>{L.querySelectorAll('input').forEach(i=>i.checked=false);cnt();};
+    h.querySelector('#pwNo').onclick=()=>{h.innerHTML='';res(null);};
+    go.onclick=()=>{const set=new Set([...L.querySelectorAll('input:checked')].map(i=>+i.dataset.i));h.innerHTML='';res(set.size?set:null);};
+  });
+}
 async function doVoiceWt(file){
   if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
   if(!voiceCfg().voice){toast('Сначала выберите голос: Ещё → Озвучка');return;}
@@ -1367,19 +1384,27 @@ async function doVoiceWt(file){
     realWords().forEach(w=>{const k=plain(w.word).trim().toLowerCase();if(k&&!byKey.has(k))byKey.set(k,w);});
     const isArt=t=>/^(der|die|das)\s/i.test(t);
     const voiced=d.lword.filter(x=>plain(x.m).trim()&&str(x.s).trim());
-    let redo=0;
+    let redo=0,picked=null;
     if(voiced.length){
       const nArt=voiced.filter(x=>isArt(plain(x.m).trim())).length;
-      const m=await ask('В Backup уже есть звук у '+voiced.length+' слов. Если часть прочитана неверно (например «die Tomate»), их можно перезвучить текущим голосом и моделью. Свои записи в перезвученных словах заменятся.',[{t:'Только без звука',v:0,cls:'pri'},{t:'Перезвучить с артиклем ('+nArt+')',v:1},{t:'Перезвучить все ('+voiced.length+')',v:2},{t:'Отмена',v:-1}]);
+      const m=await ask('В Backup уже есть звук у '+voiced.length+' слов. Если часть прочитана неверно (например «die Tomate»), их можно перезвучить текущим голосом и моделью. Свои записи в перезвученных словах заменятся.',[{t:'Только без звука',v:0,cls:'pri'},{t:'Выбрать слова…',v:3},{t:'Перезвучить с артиклем ('+nArt+')',v:1},{t:'Перезвучить все ('+voiced.length+')',v:2},{t:'Отмена',v:-1}]);
       if(m===-1||m==null||m===false) return;
       redo=m;
+      if(m===3){
+        const items=d.lword.map((x,i)=>{const t=plain(x.m).trim();const tr=plain(x.t).trim();return{t,tr,i,q:(t+' '+tr).toLowerCase(),had:!!str(x.s).trim()};}).filter(it=>it.t);
+        const sel=await pickWords(items);
+        if(!sel) return;
+        picked=new Set([...sel].map(k=>items[k].i));
+      }
     }
     const todo=[];let have=0;
-    for(const x of d.lword){
+    for(let xi=0;xi<d.lword.length;xi++){
+      const x=d.lword[xi];
       const text=plain(x.m).trim();
       if(!text) continue;
+      if(picked&&!picked.has(xi)) continue;
       const had=!!str(x.s).trim();
-      const force=had&&(redo===2||(redo===1&&isArt(text)));
+      const force=had&&(redo===2||redo===3||(redo===1&&isArt(text)));
       if(had&&!force) continue;
       const w=byKey.get(text.toLowerCase());
       const key=w?w.id:'wtv:'+text;

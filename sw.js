@@ -1,4 +1,4 @@
-const CACHE = 'woerter-v19';
+const CACHE = 'woerter-v20';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', e => {
