@@ -1365,13 +1365,25 @@ async function doVoiceWt(file){
     if(!Array.isArray(d.lword)) throw new Error('В Backup нет списка слов');
     const byKey=new Map();
     realWords().forEach(w=>{const k=plain(w.word).trim().toLowerCase();if(k&&!byKey.has(k))byKey.set(k,w);});
+    const isArt=t=>/^(der|die|das)\s/i.test(t);
+    const voiced=d.lword.filter(x=>plain(x.m).trim()&&str(x.s).trim());
+    let redo=0;
+    if(voiced.length){
+      const nArt=voiced.filter(x=>isArt(plain(x.m).trim())).length;
+      const m=await ask('В Backup уже есть звук у '+voiced.length+' слов. Если часть прочитана неверно (например «die Tomate»), их можно перезвучить текущим голосом и моделью. Свои записи в перезвученных словах заменятся.',[{t:'Только без звука',v:0,cls:'pri'},{t:'Перезвучить с артиклем ('+nArt+')',v:1},{t:'Перезвучить все ('+voiced.length+')',v:2},{t:'Отмена',v:-1}]);
+      if(m===-1||m==null||m===false) return;
+      redo=m;
+    }
     const todo=[];let have=0;
     for(const x of d.lword){
       const text=plain(x.m).trim();
-      if(!text||str(x.s).trim()) continue;
+      if(!text) continue;
+      const had=!!str(x.s).trim();
+      const force=had&&(redo===2||(redo===1&&isArt(text)));
+      if(had&&!force) continue;
       const w=byKey.get(text.toLowerCase());
       const key=w?w.id:'wtv:'+text;
-      const r=await audioGet(key);
+      const r=force?null:await audioGet(key);
       const ready=!!(r&&r.text===text);
       if(ready) have++;
       todo.push({x,text,w,key,ready});
@@ -1379,7 +1391,7 @@ async function doVoiceWt(file){
     if(!todo.length){toast('Во всех словах Backup уже есть звук');return;}
     const need=todo.filter(t=>!t.ready);
     const chars=need.reduce((n,t)=>n+elReq(t.text).text.length,0);
-    const ok=await ask('Слов без звука: '+todo.length+'. Уже есть в кэше Wörter: '+have+', новых запросов: '+need.length+' (~'+nf(chars)+' символов ElevenLabs). Картинки и всё остальное останутся как есть.',[{t:'Озвучить',v:true,cls:'pri'},{t:'Отмена',v:false}]);
+    const ok=await ask('К озвучке слов: '+todo.length+'. Уже есть в кэше Wörter: '+have+', новых запросов: '+need.length+' (~'+nf(chars)+' символов ElevenLabs). Картинки и всё остальное останутся как есть.',[{t:'Озвучить',v:true,cls:'pri'},{t:'Отмена',v:false}]);
     if(!ok) return;
     S.stop=false;
     const p=progress('Озвучка… 0 из '+need.length);
