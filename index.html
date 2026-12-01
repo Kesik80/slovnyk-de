@@ -1373,24 +1373,43 @@ function pickWords(items){
 }
 function reviewVoiced(items){
   return new Promise(res=>{
-    const h=$('#dlgHost');
-    h.innerHTML='<div class="dlg"><div style="display:flex;flex-direction:column;max-height:88vh"><p style="margin-bottom:8px"><b>Проверьте звук</b><br><small>▶ — послушать, 🔄 — другой вариант. Пока не нажали «Сохранить», файл не скачается.</small></p><div id="rvL" style="overflow:auto;flex:1;min-height:120px;border:1px solid var(--bd);border-radius:8px;padding:4px 8px;margin-bottom:8px">'+
-      items.map((it,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)"><button class="sm" data-p="'+i+'" style="flex:none;width:44px">▶</button><button class="sm" data-r="'+i+'" style="flex:none;width:44px">🔄</button><span style="flex:1;min-width:0;text-align:left">'+esc(it.text)+'</span></div>').join('')+
-      '</div><div class="bt"><button class="pri" id="rvGo">Сохранить .wt</button><button id="rvNo">Не сохранять</button></div></div></div>';
-    const L=h.querySelector('#rvL');
-    L.onclick=async e=>{
-      const b=e.target.closest('button');if(!b) return;
-      if(b.dataset.p!=null){const r=await audioGet(items[+b.dataset.p].key);if(r) playBuf(r.buf);return;}
-      if(b.dataset.r!=null){
-        const it=items[+b.dataset.r];b.disabled=true;b.textContent='…';
-        try{const q=elReq(it.text);q.seed=Math.floor(Math.random()*4e9);const r=await callApi('eleven',q,{buf:true});
-          await audioPut({id:it.key,buf:r.buf,text:it.text,voice:voiceCfg().voice,ts:Date.now()});playBuf(r.buf);}
-        catch(err){toast('Ошибка: '+err.message);}
-        b.disabled=false;b.textContent='🔄';
-      }
+    const h=$('#dlgHost'),e=elS();
+    const done=v=>{h.innerHTML='';res(v);};
+    const ctrl=()=>{
+      const m=e.model;
+      return '<details class="more" style="margin-bottom:8px"><summary>Настройки голоса</summary>'+
+        '<label class="lab">Модель</label><select id="rvM">'+MODEL_CARDS.map(c=>'<option value="'+c[0]+'"'+(m===c[0]?' selected':'')+'>'+esc(c[1])+'</option>').join('')+'</select>'+
+        (isV3(m)?'':'<label class="chk" style="margin-top:8px"><input type="checkbox" id="rvCo"'+(e.ctxOn!==false?' checked':'')+'><span>Немецкая фраза перед словом</span></label><input id="rvCt" value="'+esc(e.ctx||'')+'" placeholder="Ich spreche Deutsch. Das Wort heißt">')+
+        '<label class="sl" style="margin-top:8px">Ровность <b id="rvSv">'+(+(isV3(m)?e.v3stab:e.stab)).toFixed(2)+'</b><input type="range" id="rvS" min="0" max="1" step="'+(isV3(m)?0.5:0.05)+'" value="'+(isV3(m)?e.v3stab:e.stab)+'"></label>'+
+        '<div class="hint">Настройки применяются к следующим 🔄 и «Перезвучить все».</div></details>';
     };
-    h.querySelector('#rvGo').onclick=()=>{h.innerHTML='';res(true);};
-    h.querySelector('#rvNo').onclick=()=>{h.innerHTML='';res(false);};
+    const draw=()=>{
+      h.innerHTML='<div class="dlg"><div style="display:flex;flex-direction:column;max-height:90vh"><p style="margin-bottom:8px"><b>Проверьте звук ('+items.length+')</b><br><small>▶ — послушать, 🔄 — другой вариант. Пока не нажали «Сохранить», файл не скачается.</small></p>'+ctrl()+'<div id="rvL" style="overflow:auto;flex:1;min-height:120px;border:1px solid var(--bd);border-radius:8px;padding:4px 8px;margin-bottom:8px">'+
+        items.map((it,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)"><button class="sm" data-p="'+i+'" style="flex:none;width:44px">▶</button><button class="sm" data-r="'+i+'" style="flex:none;width:44px">🔄</button><span style="flex:1;min-width:0;text-align:left">'+esc(it.text)+'</span></div>').join('')+
+        '</div><div class="bt"><button class="pri" id="rvGo">Сохранить .wt</button><div style="display:flex;gap:8px"><button class="sm" id="rvMore" style="flex:1">＋ Ещё слова</button><button class="sm" id="rvAll" style="flex:1">🔄 Все заново</button></div><button id="rvNo">Не сохранять</button></div></div></div>';
+      const L=h.querySelector('#rvL');
+      L.onclick=async ev=>{
+        const b=ev.target.closest('button');if(!b) return;
+        if(b.dataset.p!=null){const r=await audioGet(items[+b.dataset.p].key);if(r) playBuf(r.buf);return;}
+        if(b.dataset.r!=null){
+          const it=items[+b.dataset.r];b.disabled=true;b.textContent='…';
+          try{const q=elReq(it.text);q.seed=Math.floor(Math.random()*4e9);const r=await callApi('eleven',q,{buf:true});
+            await audioPut({id:it.key,buf:r.buf,text:it.text,voice:voiceCfg().voice,ts:Date.now()});playBuf(r.buf);}
+          catch(err){toast('Ошибка: '+err.message);}
+          b.disabled=false;b.textContent='🔄';
+        }
+      };
+      const on=(id,f)=>{const x=h.querySelector(id);if(x) f(x);};
+      on('#rvM',x=>x.onchange=()=>{e.model=x.value;elSave();draw();});
+      on('#rvCo',x=>x.onchange=()=>{e.ctxOn=x.checked;elSave();});
+      on('#rvCt',x=>x.oninput=()=>{e.ctx=x.value;elSave();});
+      on('#rvS',x=>x.oninput=()=>{const v=+x.value;if(isV3(e.model)) e.v3stab=v; else e.stab=v;h.querySelector('#rvSv').textContent=v.toFixed(2);elSave();});
+      h.querySelector('#rvGo').onclick=()=>done('save');
+      h.querySelector('#rvMore').onclick=()=>done('more');
+      h.querySelector('#rvAll').onclick=()=>done('all');
+      h.querySelector('#rvNo').onclick=()=>done('cancel');
+    };
+    draw();
   });
 }
 async function doVoiceWt(file){
@@ -1405,56 +1424,87 @@ async function doVoiceWt(file){
     const byKey=new Map();
     realWords().forEach(w=>{const k=plain(w.word).trim().toLowerCase();if(k&&!byKey.has(k))byKey.set(k,w);});
     const isArt=t=>/^(der|die|das)\s/i.test(t);
-    const voiced=d.lword.filter(x=>plain(x.m).trim()&&str(x.s).trim());
-    let redo=0,picked=null;
+    const info=x=>({x,text:plain(x.m).trim(),had:!!str(x.s).trim()});
+    const all=d.lword.map(info).filter(it=>it.text);
+    const voiced=all.filter(it=>it.had);
+    // какие слова озвучивать: Set индексов в all, force — перезвучить даже со звуком
+    let sel=null,redo=0;
+    const choose=async()=>{
+      const items=all.map((it,i)=>({t:it.text,tr:plain(it.x.t).trim(),i,q:(it.text+' '+plain(it.x.t)).toLowerCase(),had:it.had}));
+      const r=await pickWords(items);
+      return r?new Set([...r].map(k=>items[k].i)):null;
+    };
     if(voiced.length){
-      const nArt=voiced.filter(x=>isArt(plain(x.m).trim())).length;
+      const nArt=voiced.filter(it=>isArt(it.text)).length;
       const m=await ask('В Backup уже есть звук у '+voiced.length+' слов. Если часть прочитана неверно (например «die Tomate»), их можно перезвучить текущим голосом и моделью. Свои записи в перезвученных словах заменятся.',[{t:'Только без звука',v:0,cls:'pri'},{t:'Выбрать слова…',v:3},{t:'Перезвучить с артиклем ('+nArt+')',v:1},{t:'Перезвучить все ('+voiced.length+')',v:2},{t:'Отмена',v:-1}]);
       if(m===-1||m==null||m===false) return;
       redo=m;
-      if(m===3){
-        const items=d.lword.map((x,i)=>{const t=plain(x.m).trim();const tr=plain(x.t).trim();return{t,tr,i,q:(t+' '+tr).toLowerCase(),had:!!str(x.s).trim()};}).filter(it=>it.t);
-        const sel=await pickWords(items);
-        if(!sel) return;
-        picked=new Set([...sel].map(k=>items[k].i));
+      if(m===3){sel=await choose();if(!sel) return;}
+    }
+    const mkTodo=async(pickSet,mode)=>{
+      const out=[];
+      for(let i=0;i<all.length;i++){
+        const it=all[i];
+        if(pickSet&&!pickSet.has(i)) continue;
+        const force=it.had&&(mode===2||mode===3||(mode===1&&isArt(it.text)));
+        if(it.had&&!force) continue;
+        const w=byKey.get(it.text.toLowerCase());
+        const key=w?w.id:'wtv:'+it.text;
+        const r=force?null:await audioGet(key);
+        out.push({x:it.x,text:it.text,w,key,ready:!!(r&&r.text===it.text)});
+      }
+      return out;
+    };
+    const voiceNow=async(list,fresh)=>{
+      const need=list.filter(t=>!t.ready);
+      if(!need.length) return null;
+      S.stop=false;
+      const p=progress('Озвучка… 0 из '+need.length);
+      let n=0,err=null;
+      for(const t of need){
+        if(S.stop) break;
+        try{
+          const q=elReq(t.text);
+          if(fresh) q.seed=Math.floor(Math.random()*4e9);
+          const r=await callApi('eleven',q,{buf:true});
+          await audioPut({id:t.key,buf:r.buf,text:t.text,voice:voiceCfg().voice,ts:Date.now()});
+          if(t.w&&!str(t.w.sound).trim()){t.w.sound=audioName(t.text);saveWord(t.w,true);}
+          n++;p.set('Озвучка… '+n+' из '+need.length);
+        }catch(e){err=e;break;}
+      }
+      p.close();
+      return err;
+    };
+    let todo=await mkTodo(sel,redo);
+    if(!todo.length){toast('Во всех словах Backup уже есть звук');return;}
+    {
+      const need=todo.filter(t=>!t.ready);
+      const chars=need.reduce((n,t)=>n+elReq(t.text).text.length,0);
+      const ok=await ask('К озвучке слов: '+todo.length+', новых запросов: '+need.length+' (~'+nf(chars)+' символов ElevenLabs). Картинки и всё остальное останутся как есть.',[{t:'Озвучить',v:true,cls:'pri'},{t:'Отмена',v:false}]);
+      if(!ok) return;
+    }
+    let err=await voiceNow(todo,false);
+    for(;;){
+      const shown=[];
+      for(const t of todo){const r=await audioGet(t.key);if(r&&r.text===t.text) shown.push(t);}
+      if(!shown.length){toast(err?'Остановлено: '+err.message:'Нечего записывать');return;}
+      const act=await reviewVoiced(shown);
+      if(act==='cancel'){toast('Не сохранено. Звук остался в кэше Wörter');return;}
+      if(act==='save') break;
+      if(act==='all'){
+        shown.forEach(t=>{t.ready=false;});
+        err=await voiceNow(shown,true);
+        continue;
+      }
+      if(act==='more'){
+        const pick=await choose();
+        if(!pick) continue;
+        const add=await mkTodo(pick,3);
+        add.forEach(t=>{if(!todo.find(o=>o.key===t.key)) todo.push(t);});
+        add.forEach(t=>{t.ready=false;});
+        err=await voiceNow(add,false);
       }
     }
-    const todo=[];let have=0;
-    for(let xi=0;xi<d.lword.length;xi++){
-      const x=d.lword[xi];
-      const text=plain(x.m).trim();
-      if(!text) continue;
-      if(picked&&!picked.has(xi)) continue;
-      const had=!!str(x.s).trim();
-      const force=had&&(redo===2||redo===3||(redo===1&&isArt(text)));
-      if(had&&!force) continue;
-      const w=byKey.get(text.toLowerCase());
-      const key=w?w.id:'wtv:'+text;
-      const r=force?null:await audioGet(key);
-      const ready=!!(r&&r.text===text);
-      if(ready) have++;
-      todo.push({x,text,w,key,ready});
-    }
-    if(!todo.length){toast('Во всех словах Backup уже есть звук');return;}
-    const need=todo.filter(t=>!t.ready);
-    const chars=need.reduce((n,t)=>n+elReq(t.text).text.length,0);
-    const ok=await ask('К озвучке слов: '+todo.length+'. Уже есть в кэше Wörter: '+have+', новых запросов: '+need.length+' (~'+nf(chars)+' символов ElevenLabs). Картинки и всё остальное останутся как есть.',[{t:'Озвучить',v:true,cls:'pri'},{t:'Отмена',v:false}]);
-    if(!ok) return;
-    S.stop=false;
-    const p=progress('Озвучка… 0 из '+need.length);
-    let n=0,err=null;
-    for(const t of need){
-      if(S.stop) break;
-      try{
-        if(t.w){await synth(t.w);}
-        else{const r=await callApi('eleven',elReq(t.text),{buf:true});await audioPut({id:t.key,buf:r.buf,text:t.text,voice:voiceCfg().voice,ts:Date.now()});}
-        n++;p.set('Озвучка… '+n+' из '+need.length);
-      }catch(e){err=e;break;}
-    }
-    p.close();
-    const fresh=[];
-    for(const t of need){const r=await audioGet(t.key);if(r&&r.text===t.text) fresh.push(t);}
-    if(fresh.length){const okSave=await reviewVoiced(fresh);if(!okSave){toast('Не сохранено. Звук остался в кэше Wörter');return;}}
     let put=0;
     for(const t of todo){
       const r=await audioGet(t.key);
@@ -1607,7 +1657,7 @@ function elReq(word){
   let text=str(word).trim();
   if(e.dot&&!/[.!?…:;]["»“”')]*$/.test(text)) text+='.';
   if(hasTags(e.model)&&e.tags.trim()) text=e.tags.trim()+' '+text;
-  const r={a:'tts',ctx:(e.ctx||'').trim(),text,voice:c.voice,key:c.key,pin:c.pin,model:e.model,lang:e.lang,stability:v3?e.v3stab:e.stab,similarity:e.sim,style:e.style,speed:e.speed};
+  const r={a:'tts',ctx:e.ctxOn!==false?(e.ctx||'').trim():'',text,voice:c.voice,key:c.key,pin:c.pin,model:e.model,lang:e.lang,stability:v3?e.v3stab:e.stab,similarity:e.sim,style:e.style,speed:e.speed};
   if(e.seedOn) r.seed=e.seed;
   return r;
 }
@@ -1653,7 +1703,7 @@ function renderEl(){
      '<label class="chk"><input type="checkbox" data-elc="seedOn"'+(e.seedOn?' checked':'')+'><span>Одно зерно для всех слов <small class="hint">иначе v3 читает каждый раз по-своему</small></span></label>'+
      '<div class="bar fix"><input data-el="seed" inputmode="numeric" aria-label="Зерно" value="'+esc(e.seed)+'"'+(e.seedOn?'':' disabled')+' style="flex:1"><button class="ic" data-act="seedRoll" aria-label="Новое зерно">🎲</button></div>';
   if(v3||v4||m==='eleven_flash_v2_5'||m==='eleven_turbo_v2_5') h+='<label class="lab">Язык текста</label><select data-el="lang">'+[['de','Немецкий'],['ru','Русский'],['uk','Украинский'],['en','Английский'],['','Определить самой']].map(x=>'<option value="'+x[0]+'"'+(e.lang===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select>';
-  if(!v3) h+='<label class="lab">Немецкий контекст перед словом <small>не озвучивается</small></label><input data-el="ctx" value="'+esc(e.ctx||'')+'" placeholder="Ich spreche Deutsch. Das Wort heißt"><div class="hint">Модель «слышит» это перед словом как предыдущую фразу и понимает, что язык немецкий, но сама фразу не произносит. Пусто — выключено. Для v3 не работает.</div>';
+  if(!v3) h+='<label class="chk"><input type="checkbox" data-elc="ctxOn"'+(e.ctxOn!==false?' checked':'')+'><span>Немецкая фраза перед словом <small class="hint">можно отключить</small></span></label><label class="lab">Фраза-контекст <small>не озвучивается</small></label><input data-el="ctx" value="'+esc(e.ctx||'')+'" placeholder="Ich spreche Deutsch. Das Wort heißt"><div class="hint">Модель «слышит» это перед словом как предыдущую фразу и понимает, что язык немецкий, но сама фразу не произносит. Пусто — выключено. Для v3 не работает.</div>';
   h+='<label class="chk"><input type="checkbox" id="vAuto"'+(localStorage.getItem('wt_auto')==='1'?' checked':'')+'><span>Озвучивать автоматически в повторении</span></label>'+
      '<div class="bar fix"><button class="sm" data-act="vTest">▶ Тест слова</button><button class="sm" data-act="genAll">Озвучить недостающие</button><button class="sm" data-act="genRedo">Переозвучить всё</button></div>';
   box.innerHTML=h;
