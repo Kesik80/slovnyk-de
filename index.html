@@ -1358,7 +1358,7 @@ function pickWords(items){
   return new Promise(res=>{
     const h=$('#dlgHost');
     h.innerHTML='<div class="dlg"><div style="display:flex;flex-direction:column;max-height:88vh"><p style="margin-bottom:8px"><b>Какие слова перезвучить?</b></p><input id="pwQ" placeholder="Поиск" style="margin-bottom:8px"><div id="pwL" style="overflow:auto;flex:1;min-height:120px;border:1px solid var(--bd);border-radius:8px;padding:4px 8px;margin-bottom:8px">'+
-      items.map((it,i)=>'<label data-q="'+esc(it.q)+'" style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)"><input type="checkbox" data-i="'+i+'"><span style="flex:1;min-width:0">'+esc(it.t)+(it.tr?' <small style="opacity:.6">'+esc(it.tr)+'</small>':'')+(it.had?'':' <small>· без звука</small>')+'</span></label>').join('')+
+      items.map((it,i)=>'<label data-q="'+esc(it.q)+'" style="display:flex;width:100%;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)"><input type="checkbox" data-i="'+i+'" style="width:22px;height:22px;min-height:0;padding:0;flex:none;margin:0"><span style="flex:1;min-width:0;text-align:left">'+esc(it.t)+(it.tr?' <small style="opacity:.6">'+esc(it.tr)+'</small>':'')+(it.had?'':' <small>· без звука</small>')+'</span></label>').join('')+
       '</div><div class="bt"><div style="display:flex;gap:8px"><button class="sm" id="pwAll" style="flex:1">Отметить найденные</button><button class="sm" id="pwNone" style="flex:1">Снять все</button></div><button class="pri" id="pwGo">Озвучить (0)</button><button id="pwNo">Отмена</button></div></div></div>';
     const L=h.querySelector('#pwL'),go=h.querySelector('#pwGo');
     const vis=()=>[...L.querySelectorAll('label')].filter(l=>l.style.display!=='none');
@@ -1369,6 +1369,28 @@ function pickWords(items){
     h.querySelector('#pwNone').onclick=()=>{L.querySelectorAll('input').forEach(i=>i.checked=false);cnt();};
     h.querySelector('#pwNo').onclick=()=>{h.innerHTML='';res(null);};
     go.onclick=()=>{const set=new Set([...L.querySelectorAll('input:checked')].map(i=>+i.dataset.i));h.innerHTML='';res(set.size?set:null);};
+  });
+}
+function reviewVoiced(items){
+  return new Promise(res=>{
+    const h=$('#dlgHost');
+    h.innerHTML='<div class="dlg"><div style="display:flex;flex-direction:column;max-height:88vh"><p style="margin-bottom:8px"><b>Проверьте звук</b><br><small>▶ — послушать, 🔄 — другой вариант. Пока не нажали «Сохранить», файл не скачается.</small></p><div id="rvL" style="overflow:auto;flex:1;min-height:120px;border:1px solid var(--bd);border-radius:8px;padding:4px 8px;margin-bottom:8px">'+
+      items.map((it,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)"><button class="sm" data-p="'+i+'" style="flex:none;width:44px">▶</button><button class="sm" data-r="'+i+'" style="flex:none;width:44px">🔄</button><span style="flex:1;min-width:0;text-align:left">'+esc(it.text)+'</span></div>').join('')+
+      '</div><div class="bt"><button class="pri" id="rvGo">Сохранить .wt</button><button id="rvNo">Не сохранять</button></div></div></div>';
+    const L=h.querySelector('#rvL');
+    L.onclick=async e=>{
+      const b=e.target.closest('button');if(!b) return;
+      if(b.dataset.p!=null){const r=await audioGet(items[+b.dataset.p].key);if(r) playBuf(r.buf);return;}
+      if(b.dataset.r!=null){
+        const it=items[+b.dataset.r];b.disabled=true;b.textContent='…';
+        try{const q=elReq(it.text);q.seed=Math.floor(Math.random()*4e9);const r=await callApi('eleven',q,{buf:true});
+          await audioPut({id:it.key,buf:r.buf,text:it.text,voice:voiceCfg().voice,ts:Date.now()});playBuf(r.buf);}
+        catch(err){toast('Ошибка: '+err.message);}
+        b.disabled=false;b.textContent='🔄';
+      }
+    };
+    h.querySelector('#rvGo').onclick=()=>{h.innerHTML='';res(true);};
+    h.querySelector('#rvNo').onclick=()=>{h.innerHTML='';res(false);};
   });
 }
 async function doVoiceWt(file){
@@ -1430,6 +1452,9 @@ async function doVoiceWt(file){
       }catch(e){err=e;break;}
     }
     p.close();
+    const fresh=[];
+    for(const t of need){const r=await audioGet(t.key);if(r&&r.text===t.text) fresh.push(t);}
+    if(fresh.length){const okSave=await reviewVoiced(fresh);if(!okSave){toast('Не сохранено. Звук остался в кэше Wörter');return;}}
     let put=0;
     for(const t of todo){
       const r=await audioGet(t.key);
