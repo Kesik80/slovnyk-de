@@ -883,7 +883,7 @@ async function renderMore(){
   if(S.tab!=='more') return;
   view.innerHTML=
    '<div class="card"><h3>Словарь Word Theme Pro (.xlsx)</h3><div class="bar"><button data-act="imp">⬇ Импорт</button><button data-act="exp">⬆ Экспорт</button></div><div class="bar"><button data-act="expZip">⬆ Экспорт .zip с озвучкой</button></div><div class="bar"><button data-act="expWt">⬆ Экспорт Backup .wt со звуком</button></div><div class="hint">В колонку «Звук» пишется имя mp3-файла; сами файлы лежат в папке audio внутри .zip.</div></div>'+
-   '<div class="card"><h3>Word Theme Pro: Backup (.wt)</h3><div class="bar"><button data-act="wtVoice">⬇ Импорт Backup .wt</button></div><div class="bar"><button data-act="wtVoice2">🎧 Дозвучить Backup .wt</button></div><div class="hint">Импорт: добавляются только новые слова и ваши записи голоса. «Дозвучить»: озвучивает слова без звука прямо в вашем Backup, картинки и остальное сохраняются.</div></div>'+
+   '<div class="card"><h3>Word Theme Pro: Backup (.wt)</h3><div class="bar"><button data-act="wtVoice">⬇ Импорт Backup .wt</button></div><div class="bar"><button data-act="wtVoice2">🎧 Редактор Backup .wt</button></div><div class="hint">Импорт: добавляются только новые слова и ваши записи голоса. «Редактор»: открывает ваш Backup — можно добавить новые слова из Wörter, озвучить, послушать, поправить, удалить; картинки и прогресс сохраняются.</div></div>'+
    '<div class="card"><h3>✨ Gemini</h3><div class="bar"><button data-act="fillAll">✨ Дозаполнить пустые поля</button></div><div class="hint">Слов с пустыми полями: '+miss+'. Заполненное не перезаписывается. Для одного слова — кнопка ✨ в карточке, для списка — «＋ Списком».</div></div>'+
    '<div class="card"><h3>Озвучка (ElevenLabs)</h3><div id="elBox"></div></div>'+
    '<div class="card"><h3>Мост с «Озвучкой»</h3><div class="bar"><button data-act="impOzv">⬇ Файл из «Озвучки» (.csv)</button></div><div class="hint">Берутся слова из выгрузки «учу» (слова со статусом «знаю» пропускаются), попадают в тему «Озвучка». Ссылка вида …/#import=[&quot;слово&quot;,…] тоже работает.</div></div>'+
@@ -1267,6 +1267,32 @@ async function genAll(force){
 
 
 /* ---- Экспорт Backup (.wt) для Word Theme Pro: словарь + озвучка ---- */
+function wtGroups(w,noteKey){
+  const uuid=()=>crypto.randomUUID();
+  const gcl=[];
+  const grp=(t,items,label)=>{
+    const g={uid:uuid(),t,i:t,lcw:items.map((l,k)=>{const x={uid:uuid(),l};if(k)x.i=k;return x;})};
+    if(label)g.l=label;gcl.push(g);
+  };
+  let conj=str(w.conj).trim(),short='';
+  const gi=conj.indexOf('[!');
+  if(gi>0){short=conj.slice(0,gi).trim();conj=conj.slice(gi);}
+  conj=conj.replace(/^\[!/,'').replace(/!\]$/,'').trim();
+  if(conj) grp(2,[conj]);
+  const ex=exItems(w.ex);
+  const exl=ex.map(e=>e.ru?wrapB(e.de)+'\n'+wrapI(e.ru):wrapB(e.de));
+  if(short) exl.unshift(short);
+  if(exl.length) grp(4,exl);
+  if(str(w.ipa).trim()) grp(9,[str(w.ipa).trim()]);
+  if(str(w.pron).trim()) grp(10,[str(w.pron).trim()]);
+  const notes=[];
+  if(str(w.def).trim()) notes.push(str(w.def).trim());
+  if(str(w.decl).trim()) notes.push(str(w.decl).trim());
+  const nt=str(w.extra&&w.extra[noteKey]).trim();
+  if(nt){const bl=nt.match(/\[![\s\S]*?!\]/g);if(bl) bl.forEach(b=>notes.push(b.slice(2,-2).trim())); else notes.push(nt);}
+  if(notes.length) grp(5,notes,'Заметки');
+  return gcl;
+}
 async function doExportWt(){
   if(typeof JSZip==='undefined'){toast('Библиотека JSZip не загружена (нужен интернет)');return;}
   flushSaves();
@@ -1321,28 +1347,7 @@ async function doExportWt(){
         for(const n of w.pics){const im=await imgGet(n);if(im){z.file('images/'+n,im.blob);ok.push('image:'+n);}}
         if(ok.length) o.i=ok.join('||');
       }
-      const gcl=[];
-      const grp=(t,items,label)=>{
-        const g={uid:uuid(),t,i:t,lcw:items.map((l,k)=>{const x={uid:uuid(),l};if(k)x.i=k;return x;})};
-        if(label)g.l=label;gcl.push(g);
-      };
-      let conj=str(w.conj).trim(),short='';
-      const gi=conj.indexOf('[!');
-      if(gi>0){short=conj.slice(0,gi).trim();conj=conj.slice(gi);}
-      conj=conj.replace(/^\[!/,'').replace(/!\]$/,'').trim();
-      if(conj) grp(2,[conj]);
-      const ex=exItems(w.ex);
-      const exl=ex.map(e=>e.ru?wrapB(e.de)+'\n'+wrapI(e.ru):wrapB(e.de));
-      if(short) exl.unshift(short);
-      if(exl.length) grp(4,exl);
-      if(str(w.ipa).trim()) grp(9,[str(w.ipa).trim()]);
-      if(str(w.pron).trim()) grp(10,[str(w.pron).trim()]);
-      const notes=[];
-      if(str(w.def).trim()) notes.push(str(w.def).trim());
-      if(str(w.decl).trim()) notes.push(str(w.decl).trim());
-      const nt=str(w.extra&&w.extra[noteKey]).trim();
-      if(nt){const bl=nt.match(/\[![\s\S]*?!\]/g);if(bl) bl.forEach(b=>notes.push(b.slice(2,-2).trim())); else notes.push(nt);}
-      if(notes.length) grp(5,notes,'Заметки');
+      const gcl=wtGroups(w,noteKey);
       if(gcl.length) o.gcl=gcl;
       lword.push(o);asso.push({t:sub||top,w:id});
     }
@@ -1378,6 +1383,7 @@ function wtEditor(z,d,items){
   const hasSound=it=>!!(it.newBuf||str(it.x.s).trim());
   const wkey=it=>it.w?it.w.id:'wtv:'+it.text;
   const E={filter:items.some(i=>!hasSound(i))?'nov':'all',q:'',sel:new Set(),chg:false};
+  const newCand=()=>{const have=new Set(items.map(it=>it.text.toLowerCase()));return realWords().filter(w=>!have.has(plain(w.word).trim().toLowerCase()));};
   const root=document.createElement('div');root.className='modal';root.id='wtEd';root.style.zIndex=30;
   document.body.appendChild(root);
   root.innerHTML='<div class="mh"><button class="ic" data-a="close" aria-label="Закрыть">✕</button><h2 id="weT">Редактор Backup</h2><button class="pri sm" data-a="save">Сохранить .wt</button></div>'+
@@ -1389,7 +1395,7 @@ function wtEditor(z,d,items){
     const it=items[i],q=E.q;
     if(q&&!(it.text+' '+it.tr).toLowerCase().includes(q)) return false;
     if(E.filter==='nov') return !it.removed&&!hasSound(it);
-    if(E.filter==='chg') return it.removed||it.edited||!!it.newBuf;
+    if(E.filter==='chg') return it.removed||it.edited||it.added||!!it.newBuf;
     if(E.filter==='sel') return E.sel.has(i);
     return true;
   });
@@ -1400,14 +1406,15 @@ function wtEditor(z,d,items){
     const bs='style="flex:none;width:46px;min-height:38px;padding:4px"';
     if(it.removed) return '<div class="wr" data-i="'+i+'" style="display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd);opacity:.55"><span style="flex:1;text-decoration:line-through">'+t+'</span><button class="sm" data-a="undo">↩</button></div>';
     if(it.editing) return '<div class="wr" data-i="'+i+'" style="padding:8px 0;border-bottom:1px solid var(--bd)"><input data-e="w" value="'+t+'" aria-label="Слово" style="margin-bottom:6px"><input data-e="t" value="'+tr+'" aria-label="Перевод" style="margin-bottom:6px"><div class="bar fix"><button class="pri sm" data-a="esave" style="flex:1">Готово</button><button class="sm" data-a="ecancel" style="flex:1">Отмена</button></div><div class="hint">Если изменить слово, старый звук удалится — нужно озвучить заново.</div></div>';
-    const st=(!hasSound(it)?' <small style="color:var(--er)">· без звука</small>':'')+(it.newBuf?' <small style="color:var(--ac)">· новый звук</small>':'')+(it.edited?' <small style="color:var(--ac)">· изменено</small>':'');
+    const st=(!hasSound(it)?' <small style="color:var(--er)">· без звука</small>':'')+(it.newBuf?' <small style="color:var(--ac)">· новый звук</small>':'')+(it.edited?' <small style="color:var(--ac)">· изменено</small>':'')+(it.added?' <small style="color:var(--ac)">· из Wörter</small>':'');
     return '<div class="wr" data-i="'+i+'" style="padding:8px 0;border-bottom:1px solid var(--bd)"><div style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-s="1"'+(E.sel.has(i)?' checked':'')+' style="width:22px;height:22px;min-height:0;padding:0;flex:none;margin:0"><div style="flex:1;min-width:0;text-align:left"><b>'+t+'</b> <small style="opacity:.7">'+tr+'</small>'+st+'</div></div>'+
       '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px"><button class="sm" data-a="play" '+bs+' aria-label="Слушать">▶</button><button class="sm" data-a="redo" '+bs+' aria-label="Озвучить заново">🔄</button><button class="sm" data-a="edit" '+bs+' aria-label="Править">✏️</button><button class="sm" data-a="del" '+bs+' aria-label="Удалить">🗑</button></div></div>';
   };
   const bar=()=>{
     $$('#weT').textContent='Редактор Backup · '+live().length;
     const nS=E.sel.size,nN=noSnd().length;
-    $$('#weB').innerHTML='<button class="sm" data-a="selAll">Отметить найденные</button><button class="sm" data-a="selNone">Снять</button>'+
+    const nW=newCand().length;
+    $$('#weB').innerHTML=(nW?'<button class="pri sm" data-a="addNew">＋ Добавить новые слова из Wörter ('+nW+')</button>':'')+'<button class="sm" data-a="selAll">Отметить найденные</button><button class="sm" data-a="selNone">Снять</button>'+
       '<button class="sm" data-a="voiceNo"'+(nN?'':' disabled')+'>🎙 Озвучить без звука ('+nN+')</button>'+
       '<button class="sm" data-a="voiceSel"'+(nS?'':' disabled')+'>🔄 Отмеченные ('+nS+')</button>'+
       '<button class="sm" data-a="delSel"'+(nS?'':' disabled')+'>🗑 Отмеченные</button>';
@@ -1445,6 +1452,43 @@ function wtEditor(z,d,items){
     if(err) toast('Остановлено: '+err.message);
     draw();
   };
+  const addNew=async()=>{
+    const cand=newCand();
+    if(!cand.length){toast('В Wörter нет слов, которых нет в этом Backup');return;}
+    const now=new Date().toISOString();
+    d.ltheme=d.ltheme||[];d.listAssoWT=d.listAssoWT||[];
+    let maxW=0,maxT=0;
+    d.lword.forEach(x=>{maxW=Math.max(maxW,+x.id||0);});
+    d.listAssoWT.forEach(a=>{maxW=Math.max(maxW,+a.w||0);});
+    d.ltheme.forEach(t=>{maxT=Math.max(maxT,+t.id||0);});
+    const theme=(name,pid)=>{
+      name=str(name).trim()||'Без темы';
+      const f=d.ltheme.find(t=>str(t.l).trim().toLowerCase()===name.toLowerCase()&&(pid?t.pid===pid:!t.pid));
+      if(f) return f.id;
+      const t={id:++maxT,uid:crypto.randomUUID(),l:name,dm:now};if(pid) t.pid=pid;d.ltheme.push(t);return t.id;
+    };
+    const noteKey=((S.meta.extraCols||[]).find(c=>/заметк/i.test(c)))||'';
+    let withSnd=0;
+    for(const w of cand){
+      const hasSub=str(w.sub).trim();
+      const top=theme(hasSub?w.sub:w.theme),sub=hasSub?theme(w.theme,top):0;
+      const id=++maxW,uid=crypto.randomUUID();
+      const o={id,uid,m:wrapB(w.word),t:wrapI(w.tr),s:'',dc:now};
+      if(w.pics&&w.pics.length){
+        const ok=[];
+        for(const n of w.pics){const im=await imgGet(n);if(im){z.file('images/'+n,im.blob);ok.push('image:'+n);}}
+        if(ok.length) o.i=ok.join('||');
+      }
+      const gcl=wtGroups(w,noteKey);if(gcl.length) o.gcl=gcl;
+      d.lword.push(o);d.listAssoWT.push({t:sub||top,w:id});
+      const it={x:o,text:plain(w.word).trim(),tr:plain(w.tr).trim(),w,oldS:'',newBuf:null,zb:null,edited:false,removed:false,editing:false,added:true};
+      const r=await audioGet(w.id);
+      if(r&&r.text===it.text){it.newBuf=r.buf;withSnd++;}
+      items.push(it);
+    }
+    E.chg=true;E.filter='nov';$$('#weF').value='nov';draw();
+    toast('Добавлено слов: '+cand.length+(withSnd?' (со звуком из Wörter: '+withSnd+')':'')+'. Теперь «Озвучить без звука»');
+  };
   const closeEd=async()=>{
     if(E.chg){const ok=await ask('Закрыть редактор без сохранения? Изменения в файле пропадут.',[{t:'Закрыть',v:true,cls:'pri'},{t:'Остаться',v:false}]);if(!ok) return;}
     root.remove();
@@ -1476,6 +1520,7 @@ function wtEditor(z,d,items){
       if(a==='save') return save();
       if(a==='selAll'){vis().forEach(k=>E.sel.add(k));draw();return;}
       if(a==='selNone'){E.sel.clear();draw();return;}
+      if(a==='addNew') return addNew();
       if(a==='voiceNo') return voiceMany(noSnd());
       if(a==='voiceSel') return voiceMany([...E.sel].map(k=>items[k]).filter(x=>!x.removed));
       if(a==='delSel'){
