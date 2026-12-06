@@ -1389,7 +1389,7 @@ function wtEditor(z,d,items){
   root.innerHTML='<div class="mh"><button class="ic" data-a="close" aria-label="Закрыть">✕</button><h2 id="weT">Редактор Backup</h2><button class="pri sm" data-a="save">Сохранить .wt</button></div>'+
     '<div class="bar fix" style="margin-top:8px"><input id="weQ" placeholder="Поиск" style="flex:1"><select id="weF" style="width:auto"><option value="all">Все</option><option value="nov">Без звука</option><option value="chg">Изменённые</option><option value="sel">Отмеченные</option></select></div>'+
     '<details id="weSet" class="more" style="margin:8px 0"><summary>Настройки голоса и модели</summary><div id="elBox"></div></details>'+
-    '<div id="weB" class="bar fix" style="flex-wrap:wrap;gap:6px"></div><div id="weL"></div>';
+    '<label class="chk" style="margin:6px 0"><input type="checkbox" id="weRn"><span>Дать всем звукам новые имена при сохранении <small class="hint">если Word Theme Pro показывает старый звук</small></span></label><div id="weB" class="bar fix" style="flex-wrap:wrap;gap:6px"></div><div id="weL"></div>';
   const $$=q=>root.querySelector(q);
   const vis=()=>items.map((it,i)=>i).filter(i=>{
     const it=items[i],q=E.q;
@@ -1503,6 +1503,17 @@ function wtEditor(z,d,items){
     for(const it of items){
       if(it.removed) continue;
       if(it.newBuf){const name='wt-'+(it.x.uid||it.x.id)+(it.oldS?'-'+stampV:'')+'.mp3';z.file('audio/'+name,it.newBuf);it.x.s=name;put++;}
+    }
+    if($$('#weRn').checked){
+      for(const it of items){
+        if(it.removed||it.newBuf) continue;
+        const cur=str(it.x.s).trim();if(!cur) continue;
+        const buf=await getBuf(it);if(!buf) continue;
+        const name='wt-'+(it.x.uid||it.x.id)+'-'+stampV+'.mp3';
+        z.file('audio/'+name,buf);it.x.s=name;put++;
+        if(!it.oldS) it.oldS=cur;
+      }
+      items.forEach(it=>{ if(it.oldS&&it.x.s!==it.oldS&&!it.removed) z.remove('audio/'+it.oldS); });
     }
     const u=used();
     items.forEach(it=>{if(it.oldS&&!u.has(it.oldS)) z.remove('audio/'+it.oldS);});
