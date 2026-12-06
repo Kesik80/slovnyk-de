@@ -1499,10 +1499,10 @@ function wtEditor(z,d,items){
     const used=()=>{const u=new Set();items.forEach(it=>{if(!it.removed&&str(it.x.s).trim()) u.add(str(it.x.s).trim());});return u;};
     gone.forEach(it=>{d.lword.splice(d.lword.indexOf(it.x),1);});
     if(Array.isArray(d.listAssoWT)) d.listAssoWT=d.listAssoWT.filter(a=>!goneIds.has(a.w));
-    let put=0;
+    let put=0;const stampV=Date.now().toString(36);
     for(const it of items){
       if(it.removed) continue;
-      if(it.newBuf){const name='wt-'+(it.x.uid||it.x.id)+'.mp3';z.file('audio/'+name,it.newBuf);it.x.s=name;put++;}
+      if(it.newBuf){const name='wt-'+(it.x.uid||it.x.id)+(it.oldS?'-'+stampV:'')+'.mp3';z.file('audio/'+name,it.newBuf);it.x.s=name;put++;}
     }
     const u=used();
     items.forEach(it=>{if(it.oldS&&!u.has(it.oldS)) z.remove('audio/'+it.oldS);});
